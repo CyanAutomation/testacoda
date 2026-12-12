@@ -22,32 +22,27 @@ updates:
           - "github/codeql-action/*"
         update-types: [minor, patch]
   - package-ecosystem: npm
-    directory: /
+    directories:
+      - /
+      - /portfolio
     schedule:
       interval: weekly
     cooldown:
       default-days: 7
     groups:
-      worker-npm-dev-routine:
+      wrangler-shared-routine:
         applies-to: version-updates
         dependency-type: development
+        group-by: dependency-name
+        patterns: [wrangler]
         update-types: [minor, patch]
-      worker-npm-prod-routine:
-        applies-to: version-updates
-        dependency-type: production
-        update-types: [minor, patch]
-  - package-ecosystem: npm
-    directory: /portfolio
-    schedule:
-      interval: weekly
-    cooldown:
-      default-days: 7
-    groups:
-      portfolio-npm-dev-routine:
+      npm-dev-routine:
         applies-to: version-updates
         dependency-type: development
+        exclude-patterns: [wrangler]
         update-types: [minor, patch]
-      portfolio-npm-prod-routine:
+      npm-prod-routine:
         applies-to: version-updates
         dependency-type: production
+        exclude-patterns: [wrangler]
         update-types: [minor, patch]
