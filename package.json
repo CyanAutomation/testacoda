@@ -15,8 +15,8 @@
     "node": ">=26.0.0"
   },
   "devDependencies": {
-    "@types/node": "26.6.11",
-    "fallow": "^3.53.0",
+    "@types/node": "26.6.12",
+    "fallow": "^3.57.0",
     "typescript": "7.0.2",
     "wrangler": "4.171.0"
   }
