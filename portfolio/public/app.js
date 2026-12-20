@@ -223,9 +223,9 @@ var ProjectNavigation = class {
       if (name) name.textContent = item.label;
       nextButtons.push(button);
     });
-    for (const [id, button] of this.buttons) {
-      if (nextIds.has(id)) continue;
-      button.remove();
+    const toRemove = [...this.buttons.keys()].filter((id) => !nextIds.has(id));
+    for (const id of toRemove) {
+      this.buttons.get(id)?.remove();
       this.buttons.delete(id);
     }
     nextButtons.forEach((button, index2) => {
@@ -496,3 +496,4 @@ $("refresh").onclick = () => {
   void refresh();
 };
 void refresh();
+

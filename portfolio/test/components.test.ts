@@ -38,7 +38,7 @@ class FakeElement {
   className = "";
   type = "";
   textContent = "";
-  private listeners = new Map<string, EventListenerOrEventListenerObject>();
+  private listeners = new Map<string, Set<EventListenerOrEventListenerObject>>();
   readonly tagName: string;
   readonly ownerDocument: FakeDocument;
 
@@ -111,18 +111,44 @@ class FakeElement {
   }
 
   addEventListener(type: string, listener: EventListenerOrEventListenerObject): void {
-    this.listeners.set(type, listener);
+    let listeners = this.listeners.get(type);
+    if (!listeners) {
+      listeners = new Set();
+      this.listeners.set(type, listeners);
+    }
+    listeners.add(listener);
   }
 
   removeEventListener(type: string, listener: EventListenerOrEventListenerObject): void {
-    if (this.listeners.get(type) === listener) this.listeners.delete(type);
+    const listeners = this.listeners.get(type);
+    if (!listeners) return;
+    listeners.delete(listener);
+    if (!listeners.size) this.listeners.delete(type);
   }
 
   dispatchClick(target: EventTarget): void {
-    const listener = this.listeners.get("click");
-    if (typeof listener === "function") listener({ target } as unknown as MouseEvent);
+    const event = { target } as unknown as MouseEvent;
+    for (const listener of this.listeners.get("click") || []) {
+      if (typeof listener === "function") listener(event);
+      else listener.handleEvent(event);
+    }
   }
 }
+
+test("fake elements dispatch multiple listeners and remove only the requested listener", () => {
+  const root = new FakeElement("NAV", new FakeDocument());
+  const calls: string[] = [];
+  const first = () => calls.push("first");
+  const second = () => calls.push("second");
+
+  root.addEventListener("click", first);
+  root.addEventListener("click", second);
+  root.dispatchClick(root as unknown as EventTarget);
+  root.removeEventListener("click", first);
+  root.dispatchClick(root as unknown as EventTarget);
+
+  assert.deepEqual(calls, ["first", "second", "second"]);
+});
 
 class FakeGallery {
   listener: ((event: KeyboardEvent) => void) | null = null;
