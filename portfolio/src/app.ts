@@ -6,8 +6,12 @@ import {
   type ProjectMetrics
 } from "./data.ts";
 import {
+  bindGalleryArrowNavigation,
+  ProjectNavigation,
+  resolveSelectedProjectId
+} from "./components.ts";
+import {
   diagramFallbackMarkup,
-  keyboardDirection,
   languagePresentation,
   metricsPresentation,
   repositoryPresentation,
@@ -64,6 +68,7 @@ let snapshot: PortfolioSnapshot | null = null;
 let index = 0;
 let serial = 0;
 let touch: [number, number] | null = null;
+const projectNavigation = new ProjectNavigation($("project-nav"), selectProjectById);
 
 function sort(list: Repository[]): Repository[] {
   return list
@@ -77,11 +82,10 @@ function sort(list: Repository[]): Repository[] {
 }
 
 function paintNav(): void {
-  $("project-nav").innerHTML = repos.map((repo, i) =>
-    `<button data-index="${i}" class="${i === index ? "active" : ""}" ` +
-    `aria-current="${i === index ? "true" : "false"}"><small>${String(i + 1).padStart(2, "0")}</small>` +
-    `${escapeHtml(repo.name)}</button>`
-  ).join("");
+  projectNavigation.render(
+    repos.map((repo) => ({ id: repo.name, label: repo.name })),
+    repos[index]?.name || null
+  );
   $("total").textContent = `${repos.length} PUBLIC REPOSITORIES`;
 }
 
@@ -195,27 +199,25 @@ function move(delta: number): void {
   void render();
 }
 
+function selectProjectById(projectId: string): void {
+  const selectedIndex = repos.findIndex((repo) => repo.name === projectId);
+  if (selectedIndex < 0) return;
+  index = selectedIndex;
+  void render();
+}
+
 $("prev").onclick = () => move(-1);
 $("next").onclick = () => move(1);
+bindGalleryArrowNavigation($("gallery"), move);
 function selectProjectFromEvent(event: Event): boolean {
-  if (!(event.target instanceof Element)) return false;
-  const button = event.target.closest<HTMLButtonElement>("button[data-index]");
-  if (!button) return false;
-  index = Number(button.dataset.index);
-  void render();
+  const target = event.target;
+  if (!target || typeof target !== "object" || !("closest" in target)) return false;
+  const button = (target as Element).closest<HTMLButtonElement>("button[data-project-id]");
+  if (!button?.dataset.projectId) return false;
+  selectProjectById(button.dataset.projectId);
   return true;
 }
 
-$("project-nav").onclick = (event) => {
-  selectProjectFromEvent(event);
-};
-document.addEventListener("keydown", (event) => {
-  const targetTag = event.target instanceof Element ? event.target.tagName : undefined;
-  const direction = keyboardDirection(event.key, targetTag);
-  if (!direction) return;
-  event.preventDefault();
-  move(direction);
-});
 $("stage").addEventListener("touchstart", (event) => {
   const touchEvent = event as TouchEvent;
   const firstTouch = touchEvent.changedTouches[0];
@@ -232,7 +234,7 @@ $("stage").addEventListener("touchend", (event) => {
 
 function paintGrid(): void {
   $("grid").innerHTML = repos.map((repo, i) =>
-    `<button class="project-card" data-index="${i}"><span>${escapeHtml(repo.category || "SOFTWARE / EXPERIMENTS")}</span>` +
+    `<button class="project-card" data-index="${i}" data-project-id="${escapeHtml(repo.name)}"><span>${escapeHtml(repo.category || "SOFTWARE / EXPERIMENTS")}</span>` +
     `<strong>${escapeHtml(repo.name)}</strong><p>${escapeHtml(repo.description || "A public software project by CyanAutomation.")}</p>` +
     "<small>View project →</small></button>"
   ).join("");
@@ -241,7 +243,8 @@ function paintGrid(): void {
 function applyFilters(): void {
   const selectedName = repos[index]?.name;
   repos = filterProjects(allRepos, $<HTMLInputElement>("search").value, $<HTMLSelectElement>("filter").value);
-  index = Math.max(0, repos.findIndex((repo) => repo.name === selectedName));
+  const nextSelectedName = resolveSelectedProjectId(repos.map((repo) => repo.name), selectedName);
+  index = nextSelectedName ? repos.findIndex((repo) => repo.name === nextSelectedName) : 0;
   $("empty").hidden = Boolean(repos.length);
   $("empty").textContent = allRepos.length
     ? "No projects match your search."
@@ -285,3 +288,4 @@ async function refresh(): Promise<void> {
 
 $("refresh").onclick = () => { void refresh(); };
 void refresh();
+

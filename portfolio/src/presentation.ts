@@ -137,7 +137,12 @@ export function languagePresentation(
   return { bar, list, note: languages ? "BY SOURCE BYTES" : "" };
 }
 
-export function keyboardDirection(key: string, targetTagName?: string): -1 | 0 | 1 {
+export function keyboardDirection(
+  key: string,
+  targetTagName?: string,
+  isContentEditable = false
+): -1 | 0 | 1 {
+  if (isContentEditable) return 0;
   if (["INPUT", "TEXTAREA", "SELECT"].includes((targetTagName || "").toUpperCase())) return 0;
   if (key === "ArrowLeft") return -1;
   if (key === "ArrowRight") return 1;
@@ -191,3 +196,4 @@ export function metricsPresentation(metrics: DisplayMetrics, now = Date.now()): 
 export function diagramFallbackMarkup(repo: PortfolioRepository, tree?: RepositoryTree): string {
   return diagramMarkup(repo, tree);
 }
+

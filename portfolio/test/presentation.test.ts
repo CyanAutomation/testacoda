@@ -116,6 +116,7 @@ test("keyboard navigation ignores form controls", () => {
   assert.equal(keyboardDirection("ArrowRight"), 1);
   assert.equal(keyboardDirection("ArrowLeft", "INPUT"), 0);
   assert.equal(keyboardDirection("ArrowRight", "textarea"), 0);
+  assert.equal(keyboardDirection("ArrowRight", "DIV", true), 0);
   assert.equal(keyboardDirection("Escape"), 0);
 });
 
@@ -126,3 +127,4 @@ test("touch navigation requires a deliberate horizontal swipe", () => {
   assert.equal(swipeDirection([100, 100], [200, 190]), 0);
   assert.equal(swipeDirection(null, [200, 190]), 0);
 });
+
