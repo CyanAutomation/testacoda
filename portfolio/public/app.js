@@ -1,6 +1,6 @@
 // Generated from src/app.ts by npm run build.
 
-// src/data.ts
+// portfolio/src/data.ts
 var isSource = (path) => /\.(tsx?|jsx?|mjs|cjs|py|go|rs|java|c|cpp|h|cs|rb|php|sh|vue|svelte|css|scss|html|sql)$/i.test(path) && !/(^|\/)(node_modules|vendor|dist|build|coverage|\.next|\.git|generated)(\/|$)/.test(path) && !/(\.min\.|\.d\.ts$)/.test(path);
 function filterProjects(repos2, query, category) {
   const normalizedQuery = query.trim().toLowerCase();
@@ -65,7 +65,7 @@ async function loadSnapshot(fetcher, existing = []) {
   }
 }
 
-// src/presentation.ts
+// portfolio/src/presentation.ts
 var languageColors = ["#ff6437", "#679ec7", "#bacb60", "#8a7aca", "#62bba6", "#dfa667"];
 function escapeHtml(value) {
   return String(value ?? "").replace(/[&<>"']/g, (character) => ({
@@ -129,7 +129,8 @@ function languagePresentation(languages, repo) {
   ).join("");
   return { bar, list, note: languages ? "BY SOURCE BYTES" : "" };
 }
-function keyboardDirection(key, targetTagName) {
+function keyboardDirection(key, targetTagName, isContentEditable = false) {
+  if (isContentEditable) return 0;
   if (["INPUT", "TEXTAREA", "SELECT"].includes((targetTagName || "").toUpperCase())) return 0;
   if (key === "ArrowLeft") return -1;
   if (key === "ArrowRight") return 1;
@@ -170,7 +171,97 @@ function diagramFallbackMarkup(repo, tree) {
   return diagramMarkup(repo, tree);
 }
 
-// src/app.ts
+// portfolio/src/components.ts
+function createButton(document2, options = {}) {
+  const button = document2.createElement("button");
+  button.type = options.type || "button";
+  if (options.className) button.className = options.className;
+  if (options.label) button.setAttribute("aria-label", options.label);
+  return button;
+}
+var ProjectNavigation = class {
+  buttons = /* @__PURE__ */ new Map();
+  root;
+  onSelect;
+  onClick = (event) => {
+    const target = event.target;
+    if (!target || typeof target !== "object" || !("closest" in target)) return;
+    const element = target;
+    const button = element.closest("button[data-project-id]");
+    const projectId = button?.dataset.projectId;
+    if (projectId && button && this.root.contains(button)) this.onSelect(projectId);
+  };
+  constructor(root, onSelect) {
+    this.root = root;
+    this.onSelect = onSelect;
+    this.root.addEventListener("click", this.onClick);
+  }
+  render(items, selectedId) {
+    const active = this.root.ownerDocument.activeElement;
+    const focusWasInNavigation = Boolean(active && this.root.contains(active));
+    const focusedButton = active && "closest" in active ? active.closest("button[data-project-id]") : null;
+    const focusedId = focusedButton?.dataset.projectId || null;
+    const nextIds = new Set(items.map((item) => item.id));
+    const nextButtons = [];
+    items.forEach((item, index2) => {
+      let button = this.buttons.get(item.id);
+      if (!button) {
+        button = createButton(this.root.ownerDocument, { className: "project-nav__button" });
+        const ordinal2 = this.root.ownerDocument.createElement("small");
+        const name2 = this.root.ownerDocument.createElement("span");
+        name2.className = "project-nav__name";
+        button.append(ordinal2, name2);
+        this.buttons.set(item.id, button);
+      }
+      button.dataset.projectId = item.id;
+      button.dataset.index = String(index2);
+      button.classList.toggle("active", item.id === selectedId);
+      button.setAttribute("aria-current", item.id === selectedId ? "true" : "false");
+      const ordinal = button.querySelector("small");
+      const name = button.querySelector(".project-nav__name");
+      if (ordinal) ordinal.textContent = String(index2 + 1).padStart(2, "0");
+      if (name) name.textContent = item.label;
+      nextButtons.push(button);
+    });
+    const toRemove = [...this.buttons.keys()].filter((id) => !nextIds.has(id));
+    for (const id of toRemove) {
+      this.buttons.get(id)?.remove();
+      this.buttons.delete(id);
+    }
+    nextButtons.forEach((button, index2) => {
+      const current = this.root.children.item(index2);
+      if (current !== button) this.root.insertBefore(button, current);
+    });
+    if (focusWasInNavigation) {
+      const restoreId = focusedId && nextIds.has(focusedId) ? focusedId : selectedId;
+      if (restoreId) this.buttons.get(restoreId)?.focus({ preventScroll: true });
+    }
+  }
+  destroy() {
+    this.root.removeEventListener("click", this.onClick);
+    this.buttons.clear();
+  }
+};
+function resolveSelectedProjectId(projectIds, selectedId) {
+  if (!projectIds.length) return null;
+  return selectedId && projectIds.includes(selectedId) ? selectedId : projectIds[0];
+}
+function bindGalleryArrowNavigation(gallery, move2) {
+  const onKeydown = (event) => {
+    const target = event.target;
+    if (!target || typeof target !== "object" || !("tagName" in target)) return;
+    const element = target;
+    if (!gallery.contains(element)) return;
+    const direction = keyboardDirection(event.key, element.tagName, element.isContentEditable);
+    if (!direction) return;
+    event.preventDefault();
+    move2(direction);
+  };
+  gallery.addEventListener("keydown", onKeydown);
+  return () => gallery.removeEventListener("keydown", onKeydown);
+}
+
+// portfolio/src/app.ts
 var OWNER = "CyanAutomation";
 var priority = [
   "kaseki-agent",
@@ -215,6 +306,7 @@ var snapshot = null;
 var index = 0;
 var serial = 0;
 var touch = null;
+var projectNavigation = new ProjectNavigation($("project-nav"), selectProjectById);
 function sort(list) {
   return list.filter((repo) => !repo.private && repo.owner?.login === OWNER).sort((a, b) => {
     const aPriority = priority.indexOf(a.name);
@@ -223,9 +315,10 @@ function sort(list) {
   });
 }
 function paintNav() {
-  $("project-nav").innerHTML = repos.map(
-    (repo, i) => `<button data-index="${i}" class="${i === index ? "active" : ""}" aria-current="${i === index ? "true" : "false"}"><small>${String(i + 1).padStart(2, "0")}</small>${escapeHtml2(repo.name)}</button>`
-  ).join("");
+  projectNavigation.render(
+    repos.map((repo) => ({ id: repo.name, label: repo.name })),
+    repos[index]?.name || null
+  );
   $("total").textContent = `${repos.length} PUBLIC REPOSITORIES`;
 }
 function visual(repo) {
@@ -327,26 +420,23 @@ function move(delta) {
   index = (index + delta + repos.length) % repos.length;
   void render();
 }
+function selectProjectById(projectId) {
+  const selectedIndex = repos.findIndex((repo) => repo.name === projectId);
+  if (selectedIndex < 0) return;
+  index = selectedIndex;
+  void render();
+}
 $("prev").onclick = () => move(-1);
 $("next").onclick = () => move(1);
+bindGalleryArrowNavigation($("gallery"), move);
 function selectProjectFromEvent(event) {
-  if (!(event.target instanceof Element)) return false;
-  const button = event.target.closest("button[data-index]");
-  if (!button) return false;
-  index = Number(button.dataset.index);
-  void render();
+  const target = event.target;
+  if (!target || typeof target !== "object" || !("closest" in target)) return false;
+  const button = target.closest("button[data-project-id]");
+  if (!button?.dataset.projectId) return false;
+  selectProjectById(button.dataset.projectId);
   return true;
 }
-$("project-nav").onclick = (event) => {
-  selectProjectFromEvent(event);
-};
-document.addEventListener("keydown", (event) => {
-  const targetTag = event.target instanceof Element ? event.target.tagName : void 0;
-  const direction = keyboardDirection(event.key, targetTag);
-  if (!direction) return;
-  event.preventDefault();
-  move(direction);
-});
 $("stage").addEventListener("touchstart", (event) => {
   const touchEvent = event;
   const firstTouch = touchEvent.changedTouches[0];
@@ -362,13 +452,14 @@ $("stage").addEventListener("touchend", (event) => {
 }, { passive: true });
 function paintGrid() {
   $("grid").innerHTML = repos.map(
-    (repo, i) => `<button class="project-card" data-index="${i}"><span>${escapeHtml2(repo.category || "SOFTWARE / EXPERIMENTS")}</span><strong>${escapeHtml2(repo.name)}</strong><p>${escapeHtml2(repo.description || "A public software project by CyanAutomation.")}</p><small>View project \u2192</small></button>`
+    (repo, i) => `<button class="project-card" data-index="${i}" data-project-id="${escapeHtml2(repo.name)}"><span>${escapeHtml2(repo.category || "SOFTWARE / EXPERIMENTS")}</span><strong>${escapeHtml2(repo.name)}</strong><p>${escapeHtml2(repo.description || "A public software project by CyanAutomation.")}</p><small>View project \u2192</small></button>`
   ).join("");
 }
 function applyFilters() {
   const selectedName = repos[index]?.name;
   repos = filterProjects(allRepos, $("search").value, $("filter").value);
-  index = Math.max(0, repos.findIndex((repo) => repo.name === selectedName));
+  const nextSelectedName = resolveSelectedProjectId(repos.map((repo) => repo.name), selectedName);
+  index = nextSelectedName ? repos.findIndex((repo) => repo.name === nextSelectedName) : 0;
   $("empty").hidden = Boolean(repos.length);
   $("empty").textContent = allRepos.length ? "No projects match your search." : "No project data is available.";
   $("gallery").hidden = !repos.length;
@@ -405,3 +496,4 @@ $("refresh").onclick = () => {
   void refresh();
 };
 void refresh();
+
