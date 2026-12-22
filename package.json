@@ -9,7 +9,8 @@
     "deploy": "wrangler deploy",
     "test": "node --test test/*.test.ts",
     "typecheck": "tsc --noEmit && wrangler types --check worker-configuration.d.ts",
-    "check": "npm test && npm run typecheck && wrangler deploy --dry-run"
+    "check": "npm test && npm run typecheck && wrangler deploy --dry-run",
+    "fallow:changed": "fallow audit --gate new-only"
   },
   "engines": {
     "node": ">=26.0.0"
