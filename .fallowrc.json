@@ -1,6 +1,7 @@
 {
   "entry": [
     "portfolio/src/app.ts",
+    "portfolio/scripts/build.ts",
     "portfolio-backup/backup.ts"
   ],
   "ignorePatterns": [
@@ -15,6 +16,8 @@
     ]
   },
   "health": {
-    "ignore": ["portfolio/public/app.js"]
+    "ignore": [
+      "portfolio/public/app.js"
+    ]
   }
 }
