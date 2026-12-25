@@ -7,7 +7,7 @@
   "scripts": {
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
-    "test": "node --test test/*.test.ts",
+    "test": "node --test test/*.test.ts scripts/collection-deploy.test.mjs scripts/verify-collection-live.test.mjs",
     "typecheck": "tsc --noEmit && wrangler types --check worker-configuration.d.ts",
     "check": "npm test && npm run typecheck && wrangler deploy --dry-run",
     "fallow:changed": "fallow audit --gate new-only"
@@ -19,6 +19,7 @@
     "@types/node": "26.6.12",
     "fallow": "3.59.1",
     "typescript": "7.0.2",
-    "wrangler": "4.173.1"
+    "wrangler": "4.173.1",
+    "yaml": "2.9.1"
   }
 }
