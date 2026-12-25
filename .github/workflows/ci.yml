@@ -49,6 +49,8 @@ jobs:
           cache-dependency-path: portfolio/package-lock.json
       - run: npm ci
       - run: npm run check
+      - name: Check generated assets are committed
+        run: git diff --exit-code -- public/app.js ../portfolio-backup/index.html
 
   actionlint:
     runs-on: ubuntu-latest
