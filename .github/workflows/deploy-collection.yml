@@ -26,8 +26,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: portfolio/.nvmrc
-          cache: npm
-          cache-dependency-path: portfolio/package-lock.json
+          package-manager-cache: false
       - run: npm --prefix portfolio ci
       - run: npm --prefix portfolio run check
       - name: Check generated assets are committed
@@ -44,8 +43,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: portfolio/.nvmrc
-          cache: npm
-          cache-dependency-path: portfolio/package-lock.json
+          package-manager-cache: false
       - run: npm --prefix portfolio ci
       - name: Check this is still the latest main revision
         id: current

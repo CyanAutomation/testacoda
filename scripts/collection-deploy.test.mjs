@@ -38,3 +38,12 @@ test('pull request CI checks generated browser assets without deploying', () => 
   assert.match(steps, /git diff --exit-code/);
   assert.doesNotMatch(steps, /run deploy/);
 });
+
+test('production deployment does not restore dependency caches', () => {
+  const config = workflow('deploy-collection.yml');
+  for (const job of [config.jobs.verify, config.jobs.deploy]) {
+    const setup = job.steps.find(step => step.uses?.startsWith('actions/setup-node@'));
+    assert.equal(setup.with.cache, undefined);
+    assert.equal(setup.with['package-manager-cache'], false);
+  }
+});
