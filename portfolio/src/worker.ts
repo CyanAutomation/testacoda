@@ -67,44 +67,62 @@ function carryForwardProjects(
   return projects;
 }
 
+const HOUR = 60 * 60 * 1000;
+type ScanFailures = NonNullable<PortfolioSnapshot["failures"]>;
+
 function selectRefreshTarget(
   repos: GitHubRepository[],
-  projects: Record<string, ProjectMetrics>
+  projects: Record<string, ProjectMetrics>,
+  failures: ScanFailures,
+  now: number
 ): GitHubRepository | undefined {
-  return [...repos].sort((a, b) => {
-    const x = projects[a.name];
-    const y = projects[b.name];
-    return Number(Boolean(x && x.pushed_at === a.pushed_at)) - Number(Boolean(y && y.pushed_at === b.pushed_at)) ||
-      (x?.time || 0) - (y?.time || 0);
-  })[0];
+  const score = (repo: GitHubRepository): number => {
+    const project = projects[repo.name];
+    if (!project) return -Infinity;
+    return (project.time || 0) - (project.pushed_at !== repo.pushed_at ? HOUR : 0);
+  };
+  return repos
+    .filter((repo) => (failures[repo.name]?.retryAfter || 0) <= now)
+    .sort((a, b) => score(a) - score(b) || a.name.localeCompare(b.name))[0];
+}
+
+async function readSourceFile(
+  target: GitHubRepository,
+  tree: GitHubTree,
+  file: SourceTreeEntry
+): Promise<ReturnType<typeof countSource> | null> {
+  try {
+    const path = file.path.split("/").map(encodeURIComponent).join("/");
+    const response = await fetch(`https://raw.githubusercontent.com/${target.full_name}/${tree.sha}/${path}`);
+    if (!response.ok) return null;
+    return countSource(await response.text(), isTest(file.path));
+  } catch {
+    return null;
+  }
 }
 
 async function scanProjectFiles(
   target: GitHubRepository,
   tree: GitHubTree
 ): Promise<Pick<ProjectMetrics, "loc" | "tests" | "scanned" | "partial">> {
-  const treeEntries = tree.tree || [];
-  const selected = selectFiles(treeEntries);
+  const selected = selectFiles(tree.tree || []);
   let lines = 0;
   let tests = 0;
   let scanned = 0;
   let partial = selected.partial || Boolean(tree.truncated);
 
   for (const file of selected.files) {
-    try {
-      const url = `https://raw.githubusercontent.com/${target.full_name}/${tree.sha}/` +
-        `${file.path.split("/").map(encodeURIComponent).join("/")}`;
-      const response = await fetch(url);
-      if (!response.ok) throw new Error("file unavailable");
-      const result = countSource(await response.text(), isTest(file.path));
-      lines += result.lines;
-      tests += result.tests;
-      scanned += 1;
-    } catch {
+    const result = await readSourceFile(target, tree, file);
+    if (!result) {
       partial = true;
+      continue;
     }
+    lines += result.lines;
+    tests += result.tests;
+    scanned += 1;
   }
 
+  if (selected.files.length && !scanned) throw new Error("All source files were unavailable");
   return { loc: scanned ? lines : null, tests: scanned ? tests : null, scanned, partial };
 }
 
@@ -151,12 +169,22 @@ export async function refresh(env: Env): Promise<void> {
     throw new Error("GitHub returned an empty repository list; preserving the previous snapshot");
   }
   const projects = carryForwardProjects(repos, old?.projects || {});
-  const target = selectRefreshTarget(repos, projects);
+  const failures: ScanFailures = {};
+  for (const repo of repos) {
+    if (old?.failures?.[repo.name]) failures[repo.name] = old.failures[repo.name];
+  }
+  const target = selectRefreshTarget(repos, projects, failures, Date.now());
 
   if (target) {
     try {
       projects[target.name] = await scanProject(target, env);
+      delete failures[target.name];
     } catch (error) {
+      const count = (failures[target.name]?.count || 0) + 1;
+      failures[target.name] = {
+        count,
+        retryAfter: Date.now() + Math.min(24, 2 ** Math.min(count - 1, 5)) * HOUR
+      };
       console.error(JSON.stringify({ event: "project_refresh_failed", project: target.name, error: String(error) }));
     }
   }
@@ -164,7 +192,8 @@ export async function refresh(env: Env): Promise<void> {
   await env.SNAPSHOTS.put("snapshot", JSON.stringify({
     updatedAt: new Date().toISOString(),
     repos,
-    projects
+    projects,
+    failures
   } satisfies PortfolioSnapshot));
 }
 

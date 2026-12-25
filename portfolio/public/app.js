@@ -1,6 +1,6 @@
 // Generated from src/app.ts by npm run build.
 
-// portfolio/src/data.ts
+// src/data.ts
 var isSource = (path) => /\.(tsx?|jsx?|mjs|cjs|py|go|rs|java|c|cpp|h|cs|rb|php|sh|vue|svelte|css|scss|html|sql)$/i.test(path) && !/(^|\/)(node_modules|vendor|dist|build|coverage|\.next|\.git|generated)(\/|$)/.test(path) && !/(\.min\.|\.d\.ts$)/.test(path);
 function filterProjects(repos2, query, category) {
   const normalizedQuery = query.trim().toLowerCase();
@@ -65,7 +65,7 @@ async function loadSnapshot(fetcher, existing = []) {
   }
 }
 
-// portfolio/src/presentation.ts
+// src/presentation.ts
 var languageColors = ["#ff6437", "#679ec7", "#bacb60", "#8a7aca", "#62bba6", "#dfa667"];
 function escapeHtml(value) {
   return String(value ?? "").replace(/[&<>"']/g, (character) => ({
@@ -171,13 +171,44 @@ function diagramFallbackMarkup(repo, tree) {
   return diagramMarkup(repo, tree);
 }
 
-// portfolio/src/components.ts
+// src/ui.ts
+function createElement(document2, tag, options = {}) {
+  const element = document2.createElement(tag);
+  if (options.className) element.className = options.className;
+  if (options.text !== void 0) element.textContent = options.text;
+  return element;
+}
 function createButton(document2, options = {}) {
-  const button = document2.createElement("button");
+  const button = createElement(document2, "button", { className: options.className });
   button.type = options.type || "button";
-  if (options.className) button.className = options.className;
   if (options.label) button.setAttribute("aria-label", options.label);
   return button;
+}
+
+// src/components.ts
+function createProjectCard(document2, content) {
+  const button = createButton(document2, { className: "project-card" });
+  button.dataset.projectId = content.id;
+  button.append(
+    createElement(document2, "span", { text: content.category }),
+    createElement(document2, "strong", { text: content.title }),
+    createElement(document2, "span", { className: "project-card__description", text: content.description }),
+    createElement(document2, "small", { text: "View project \u2192" })
+  );
+  return button;
+}
+function createMetricTile(document2, label, value, note) {
+  const element = createElement(document2, "div");
+  const valueElement = createElement(document2, "strong", { text: value });
+  const noteElement = createElement(document2, "small", { text: note });
+  element.append(createElement(document2, "span", { className: "metric-label", text: label }), valueElement, noteElement);
+  return {
+    element,
+    update(nextValue, nextNote) {
+      valueElement.textContent = nextValue;
+      noteElement.textContent = nextNote;
+    }
+  };
 }
 var ProjectNavigation = class {
   buttons = /* @__PURE__ */ new Map();
@@ -207,9 +238,8 @@ var ProjectNavigation = class {
       let button = this.buttons.get(item.id);
       if (!button) {
         button = createButton(this.root.ownerDocument, { className: "project-nav__button" });
-        const ordinal2 = this.root.ownerDocument.createElement("small");
-        const name2 = this.root.ownerDocument.createElement("span");
-        name2.className = "project-nav__name";
+        const ordinal2 = createElement(this.root.ownerDocument, "small");
+        const name2 = createElement(this.root.ownerDocument, "span", { className: "project-nav__name" });
         button.append(ordinal2, name2);
         this.buttons.set(item.id, button);
       }
@@ -261,7 +291,7 @@ function bindGalleryArrowNavigation(gallery, move2) {
   return () => gallery.removeEventListener("keydown", onKeydown);
 }
 
-// portfolio/src/app.ts
+// src/app.ts
 var OWNER = "CyanAutomation";
 var priority = [
   "kaseki-agent",
@@ -292,13 +322,6 @@ var $ = (id) => {
   if (!element) throw new Error(`Missing portfolio element #${id}`);
   return element;
 };
-var escapeHtml2 = (value) => String(value ?? "").replace(/[&<>"']/g, (character) => ({
-  "&": "&amp;",
-  "<": "&lt;",
-  ">": "&gt;",
-  '"': "&quot;",
-  "'": "&#39;"
-})[character] || character);
 var repos = [];
 var allRepos = [];
 var trees = {};
@@ -307,6 +330,12 @@ var index = 0;
 var serial = 0;
 var touch = null;
 var projectNavigation = new ProjectNavigation($("project-nav"), selectProjectById);
+var metricTiles = {
+  loc: createMetricTile(document, "SOURCE LINES", "\u2014", "Not yet measured"),
+  release: createMetricTile(document, "LATEST RELEASE", "\u2014", "Checking GitHub"),
+  tests: createMetricTile(document, "TEST DECLARATIONS", "\u2014", "Source scan estimate")
+};
+$("metrics").append(...Object.values(metricTiles).map((tile) => tile.element));
 function sort(list) {
   return list.filter((repo) => !repo.private && repo.owner?.login === OWNER).sort((a, b) => {
     const aPriority = priority.indexOf(a.name);
@@ -342,14 +371,11 @@ function languagePaint(languages, repo) {
 }
 function showMetrics(metrics, repo) {
   const presentation = metricsPresentation(metrics);
-  $("loc").textContent = presentation.loc;
-  $("locnote").textContent = presentation.locNote;
-  $("tests").textContent = presentation.tests;
-  $("testnote").textContent = presentation.testNote;
-  $("release").textContent = presentation.release;
-  $("releasenote").textContent = presentation.releaseNote;
+  metricTiles.loc.update(presentation.loc, presentation.locNote);
+  metricTiles.tests.update(presentation.tests, presentation.testNote);
+  metricTiles.release.update(presentation.release, presentation.releaseNote);
   languagePaint(metrics.languages, repo);
-  $("metricstatus").textContent = presentation.status;
+  $("metricstatus").textContent = (metrics.pushed_at && repo.pushed_at && metrics.pushed_at !== repo.pushed_at ? "Newer changes await a scan. " : "") + presentation.status;
 }
 async function getMetrics(repo) {
   const metrics = snapshot?.projects?.[repo.name];
@@ -407,12 +433,9 @@ function paintRepositoryLinks(presentation) {
   if (presentation.liveUrl) live.setAttribute("href", presentation.liveUrl);
 }
 function showMetricsLoading() {
-  $("loc").textContent = "\u2014";
-  $("tests").textContent = "\u2014";
-  $("release").textContent = "\u2014";
-  $("locnote").textContent = "Measuring source\u2026";
-  $("testnote").textContent = "Scanning declarations\u2026";
-  $("releasenote").textContent = "Checking GitHub";
+  metricTiles.loc.update("\u2014", "Measuring source\u2026");
+  metricTiles.tests.update("\u2014", "Scanning declarations\u2026");
+  metricTiles.release.update("\u2014", "Checking GitHub");
   $("metricstatus").textContent = "Loading shared project metrics\u2026";
 }
 function move(delta) {
@@ -451,9 +474,12 @@ $("stage").addEventListener("touchend", (event) => {
   touch = null;
 }, { passive: true });
 function paintGrid() {
-  $("grid").innerHTML = repos.map(
-    (repo, i) => `<button class="project-card" data-index="${i}" data-project-id="${escapeHtml2(repo.name)}"><span>${escapeHtml2(repo.category || "SOFTWARE / EXPERIMENTS")}</span><strong>${escapeHtml2(repo.name)}</strong><p>${escapeHtml2(repo.description || "A public software project by CyanAutomation.")}</p><small>View project \u2192</small></button>`
-  ).join("");
+  $("grid").replaceChildren(...repos.map((repo) => createProjectCard(document, {
+    id: repo.name,
+    category: repo.category || "SOFTWARE / EXPERIMENTS",
+    title: repo.name,
+    description: repo.description || "A public software project by CyanAutomation."
+  })));
 }
 function applyFilters() {
   const selectedName = repos[index]?.name;
@@ -486,7 +512,13 @@ async function refresh() {
   } finally {
     const select = $("filter");
     const value = select.value;
-    select.innerHTML = '<option value="">All categories</option>' + [...new Set(allRepos.map((repo) => repo.category || "SOFTWARE / EXPERIMENTS"))].sort().map((category) => `<option value="${escapeHtml2(category)}">${escapeHtml2(category)}</option>`).join("");
+    const categories = [...new Set(allRepos.map((repo) => repo.category || "SOFTWARE / EXPERIMENTS"))].sort();
+    const options = ["", ...categories].map((category) => {
+      const option = createElement(document, "option", { text: category || "All categories" });
+      option.value = category;
+      return option;
+    });
+    select.replaceChildren(...options);
     select.value = value;
     applyFilters();
     refreshButton.disabled = false;
@@ -496,4 +528,3 @@ $("refresh").onclick = () => {
   void refresh();
 };
 void refresh();
-

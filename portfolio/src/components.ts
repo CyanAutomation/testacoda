@@ -1,17 +1,43 @@
 import { keyboardDirection } from "./presentation.ts";
 
-export interface ButtonOptions {
-  className?: string;
-  label?: string;
-  type?: "button" | "submit" | "reset";
+import { createButton, createElement } from "./ui.ts";
+
+interface ProjectCardContent {
+  id: string;
+  category: string;
+  title: string;
+  description: string;
 }
 
-export function createButton(document: Document, options: ButtonOptions = {}): HTMLButtonElement {
-  const button = document.createElement("button");
-  button.type = options.type || "button";
-  if (options.className) button.className = options.className;
-  if (options.label) button.setAttribute("aria-label", options.label);
+export function createProjectCard(document: Document, content: ProjectCardContent): HTMLButtonElement {
+  const button = createButton(document, { className: "project-card" });
+  button.dataset.projectId = content.id;
+  button.append(
+    createElement(document, "span", { text: content.category }),
+    createElement(document, "strong", { text: content.title }),
+    createElement(document, "span", { className: "project-card__description", text: content.description }),
+    createElement(document, "small", { text: "View project →" })
+  );
   return button;
+}
+
+interface MetricTile {
+  element: HTMLElement;
+  update(value: string, note: string): void;
+}
+
+export function createMetricTile(document: Document, label: string, value: string, note: string): MetricTile {
+  const element = createElement(document, "div");
+  const valueElement = createElement(document, "strong", { text: value });
+  const noteElement = createElement(document, "small", { text: note });
+  element.append(createElement(document, "span", { className: "metric-label", text: label }), valueElement, noteElement);
+  return {
+    element,
+    update(nextValue, nextNote) {
+      valueElement.textContent = nextValue;
+      noteElement.textContent = nextNote;
+    }
+  };
 }
 
 export interface ProjectNavigationItem {
@@ -52,9 +78,8 @@ export class ProjectNavigation {
       let button = this.buttons.get(item.id);
       if (!button) {
         button = createButton(this.root.ownerDocument, { className: "project-nav__button" });
-        const ordinal = this.root.ownerDocument.createElement("small");
-        const name = this.root.ownerDocument.createElement("span");
-        name.className = "project-nav__name";
+        const ordinal = createElement(this.root.ownerDocument, "small");
+        const name = createElement(this.root.ownerDocument, "span", { className: "project-nav__name" });
         button.append(ordinal, name);
         this.buttons.set(item.id, button);
       }

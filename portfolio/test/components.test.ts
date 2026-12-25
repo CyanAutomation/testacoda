@@ -2,6 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   bindGalleryArrowNavigation,
+  createMetricTile,
+  createProjectCard,
   ProjectNavigation,
   resolveSelectedProjectId
 } from "../src/components.ts";
@@ -266,4 +268,23 @@ test("gallery arrow navigation leaves contenteditable text alone", () => {
 
   assert.deepEqual(gallery.dispatch("ArrowLeft", editable), { prevented: false });
   assert.deepEqual(moves, []);
+});
+
+// Contract: docs/test-contracts.md#portfolio-components-01
+test("project cards and metric tiles use reusable native elements and text content", () => {
+  const document = new FakeDocument();
+  const dom = document as unknown as Document;
+  const card = createProjectCard(dom, {
+    id: "example", category: "Tools", title: "<Example>", description: "A project"
+  }) as unknown as FakeElement;
+  assert.equal(card.tagName, "button");
+  assert.equal(card.type, "button");
+  assert.equal(card.dataset.projectId, "example");
+  assert.equal(card.childNodes[1].textContent, "<Example>");
+
+  const tile = createMetricTile(dom, "SOURCE LINES", "—", "Pending");
+  const element = tile.element as unknown as FakeElement;
+  assert.deepEqual(element.childNodes.map((child) => child.textContent), ["SOURCE LINES", "—", "Pending"]);
+  tile.update("42", "Measured");
+  assert.deepEqual(element.childNodes.map((child) => child.textContent), ["SOURCE LINES", "42", "Measured"]);
 });
