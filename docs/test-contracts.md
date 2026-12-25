@@ -109,3 +109,15 @@ Covered by `portfolio/test/worker.test.ts`.
 The checked-in backup page is a self-contained HTML artifact generated from `index.template.html` and `backup.ts`. Bundled script text escapes closing script tags before embedding so it cannot terminate the HTML script element. See [backup build instructions](../portfolio-backup/README.md).
 
 Covered by `portfolio/test/backup.test.ts`.
+
+## PORTFOLIO-ROTATION-01
+
+Each hourly refresh scans one eligible project. Missing scans are prioritised, changed scans receive a one-hour advantage, and failed scans retain previous metrics and back off for up to 24 hours.
+
+Covered by `portfolio/test/worker.test.ts`.
+
+## PORTFOLIO-COMPONENTS-01
+
+The portfolio uses native buttons for project cards and navigation. Reusable metric tiles update their values and notes while the fourth metric space remains empty.
+
+Covered by `portfolio/test/components.test.ts` and `portfolio/test/data.test.ts`.

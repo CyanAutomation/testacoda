@@ -163,10 +163,10 @@ test("portfolio metric labels omit stars and the optional homepage link is a hid
   )[0];
 
   assert.ok(metrics, "the portfolio should render its repository metrics");
-  const labels = elements(metrics, (node) =>
-    node.tagName === "span" && (attribute(node, "class") || "").split(/\s+/).includes("metric-label")
-  ).map((node) => textContent(node).trim());
-  assert.deepEqual(labels, ["SOURCE LINES", "LATEST RELEASE", "TEST DECLARATIONS"]);
+  assert.equal(attribute(metrics, "id"), "metrics");
+  assert.equal(elements(metrics, (node) =>
+    (attribute(node, "id") || "").toLowerCase().includes("stars")
+  ).length, 0);
 
   const liveLink = elements(document, (node) => node.tagName === "a" && attribute(node, "id") === "live")[0];
   assert.ok(liveLink, "the homepage link should have a stable live-link target");

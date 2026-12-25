@@ -170,3 +170,77 @@ test("refresh scans the oldest changed project and retains other project metrics
   assert.equal(saved?.projects?.["recent-change"].loc, 20);
   assert.equal(saved?.projects?.["old-change"].pushed_at, "2026-03-01T00:00:00Z");
 });
+
+// Contract: docs/test-contracts.md#portfolio-rotation-01
+test("a failed scan retains metrics and backs off without blocking other projects", async () => {
+  const repos = ["failed", "next"].map((name) => ({
+    name, full_name: `CyanAutomation/${name}`, owner: { login: "CyanAutomation" },
+    pushed_at: "new", default_branch: "main"
+  }));
+  const previous = {
+    repos,
+    projects: {
+      failed: { pushed_at: "old", time: 1, loc: 42 },
+      next: { pushed_at: "old", time: 2, loc: 10 }
+    }
+  };
+  let stored = previous as unknown as Record<string, unknown>;
+  const trees: string[] = [];
+  await withMockedFetch(async (input) => {
+    const url = new URL(String(input));
+    if (url.pathname.endsWith("/users/CyanAutomation/repos")) return Response.json(repos);
+    if (url.pathname.includes("/failed/")) return new Response("", { status: 503 });
+    if (url.pathname.endsWith("/languages")) return Response.json({ TypeScript: 1 });
+    if (url.pathname.endsWith("/releases/latest")) return new Response("", { status: 404 });
+    if (url.pathname.includes("/git/trees/")) {
+      trees.push(url.pathname);
+      return Response.json({ sha: "fresh", tree: [] });
+    }
+    throw new Error(`Unexpected request ${String(input)}`);
+  }, async () => {
+    const env = {
+      SNAPSHOTS: {
+        get: async () => stored,
+        put: async (_key: string, value: string) => { stored = JSON.parse(value); }
+      }
+    } as unknown as Env;
+    await refresh(env);
+    const first = stored as unknown as { projects: typeof previous.projects; failures: Record<string, { retryAfter: number }> };
+    assert.deepEqual(first.projects.failed, previous.projects.failed);
+    assert.ok(first.failures.failed.retryAfter > Date.now());
+    await refresh(env);
+    const second = stored as unknown as { projects: Record<string, { pushed_at: string }> };
+    assert.equal(second.projects.next.pushed_at, "new");
+  });
+  assert.deepEqual(trees, ["/repos/CyanAutomation/next/git/trees/main"]);
+});
+
+// Contract: docs/test-contracts.md#portfolio-rotation-01
+test("unavailable source files do not replace a successful measurement", async () => {
+  const repo = {
+    name: "demo", full_name: "CyanAutomation/demo", owner: { login: "CyanAutomation" },
+    pushed_at: "new", default_branch: "main"
+  };
+  const previous = { pushed_at: "old", time: 1, loc: 42 };
+  let saved: { projects?: Record<string, typeof previous>; failures?: Record<string, { count: number }> } = {};
+  await withMockedFetch(async (input) => {
+    const url = new URL(String(input));
+    if (url.pathname.endsWith("/users/CyanAutomation/repos")) return Response.json([repo]);
+    if (url.pathname.endsWith("/languages")) return Response.json({ TypeScript: 1 });
+    if (url.pathname.endsWith("/releases/latest")) return new Response("", { status: 404 });
+    if (url.pathname.includes("/git/trees/")) {
+      return Response.json({ sha: "tree", tree: [{ type: "blob", path: "src/a.ts", size: 10 }] });
+    }
+    if (url.hostname === "raw.githubusercontent.com") return new Response("", { status: 503 });
+    throw new Error(`Unexpected request ${String(input)}`);
+  }, async () => {
+    await refresh({
+      SNAPSHOTS: {
+        get: async () => ({ repos: [repo], projects: { demo: previous } }),
+        put: async (_key: string, value: string) => { saved = JSON.parse(value); }
+      }
+    } as unknown as Env);
+  });
+  assert.deepEqual(saved.projects?.demo, previous);
+  assert.equal(saved.failures?.demo.count, 1);
+});

@@ -8,6 +8,7 @@ export interface PortfolioRepository {
   private?: boolean;
   archived?: boolean;
   default_branch?: string;
+  pushed_at?: string;
   html_url?: string;
   homepage?: string | null;
   language?: string | null;
@@ -38,6 +39,7 @@ export interface PortfolioSnapshot {
   updatedAt?: string;
   repos: PortfolioRepository[];
   projects?: Record<string, ProjectMetrics>;
+  failures?: Record<string, { count: number; retryAfter: number }>;
 }
 
 export interface SnapshotLoad<T extends PortfolioRepository> {
@@ -119,6 +121,7 @@ interface SnapshotResponse {
   repos: PortfolioRepository[];
   updatedAt?: string;
   projects?: Record<string, ProjectMetrics>;
+  failures?: Record<string, { count: number; retryAfter: number }>;
 }
 
 function isSnapshotResponse(value: unknown): value is SnapshotResponse {

@@ -7,9 +7,12 @@ import {
 } from "./data.ts";
 import {
   bindGalleryArrowNavigation,
+  createMetricTile,
+  createProjectCard,
   ProjectNavigation,
   resolveSelectedProjectId
 } from "./components.ts";
+import { createElement } from "./ui.ts";
 import {
   diagramFallbackMarkup,
   languagePresentation,
@@ -53,14 +56,6 @@ const $ = <T extends HTMLElement = HTMLElement>(id: string): T => {
   return element as T;
 };
 
-const escapeHtml = (value: unknown): string => String(value ?? "").replace(/[&<>"']/g, (character) => ({
-  "&": "&amp;",
-  "<": "&lt;",
-  ">": "&gt;",
-  '"': "&quot;",
-  "'": "&#39;"
-})[character] || character);
-
 let repos: Repository[] = [];
 let allRepos: Repository[] = [];
 let trees: Record<string, RepositoryTree> = {};
@@ -69,6 +64,12 @@ let index = 0;
 let serial = 0;
 let touch: [number, number] | null = null;
 const projectNavigation = new ProjectNavigation($("project-nav"), selectProjectById);
+const metricTiles = {
+  loc: createMetricTile(document, "SOURCE LINES", "—", "Not yet measured"),
+  release: createMetricTile(document, "LATEST RELEASE", "—", "Checking GitHub"),
+  tests: createMetricTile(document, "TEST DECLARATIONS", "—", "Source scan estimate")
+};
+$("metrics").append(...Object.values(metricTiles).map((tile) => tile.element));
 
 function sort(list: Repository[]): Repository[] {
   return list
@@ -113,14 +114,12 @@ function languagePaint(languages: Record<string, number> | null | undefined, rep
 
 function showMetrics(metrics: DisplayMetrics, repo: Repository): void {
   const presentation = metricsPresentation(metrics);
-  $("loc").textContent = presentation.loc;
-  $("locnote").textContent = presentation.locNote;
-  $("tests").textContent = presentation.tests;
-  $("testnote").textContent = presentation.testNote;
-  $("release").textContent = presentation.release;
-  $("releasenote").textContent = presentation.releaseNote;
+  metricTiles.loc.update(presentation.loc, presentation.locNote);
+  metricTiles.tests.update(presentation.tests, presentation.testNote);
+  metricTiles.release.update(presentation.release, presentation.releaseNote);
   languagePaint(metrics.languages, repo);
-  $("metricstatus").textContent = presentation.status;
+  $("metricstatus").textContent = (metrics.pushed_at && repo.pushed_at && metrics.pushed_at !== repo.pushed_at
+    ? "Newer changes await a scan. " : "") + presentation.status;
 }
 
 async function getMetrics(repo: Repository): Promise<DisplayMetrics> {
@@ -184,12 +183,9 @@ function paintRepositoryLinks(presentation: ReturnType<typeof repositoryPresenta
 }
 
 function showMetricsLoading(): void {
-  $("loc").textContent = "—";
-  $("tests").textContent = "—";
-  $("release").textContent = "—";
-  $("locnote").textContent = "Measuring source…";
-  $("testnote").textContent = "Scanning declarations…";
-  $("releasenote").textContent = "Checking GitHub";
+  metricTiles.loc.update("—", "Measuring source…");
+  metricTiles.tests.update("—", "Scanning declarations…");
+  metricTiles.release.update("—", "Checking GitHub");
   $("metricstatus").textContent = "Loading shared project metrics…";
 }
 
@@ -233,11 +229,12 @@ $("stage").addEventListener("touchend", (event) => {
 }, { passive: true });
 
 function paintGrid(): void {
-  $("grid").innerHTML = repos.map((repo, i) =>
-    `<button class="project-card" data-index="${i}" data-project-id="${escapeHtml(repo.name)}"><span>${escapeHtml(repo.category || "SOFTWARE / EXPERIMENTS")}</span>` +
-    `<strong>${escapeHtml(repo.name)}</strong><p>${escapeHtml(repo.description || "A public software project by CyanAutomation.")}</p>` +
-    "<small>View project →</small></button>"
-  ).join("");
+  $("grid").replaceChildren(...repos.map((repo) => createProjectCard(document, {
+    id: repo.name,
+    category: repo.category || "SOFTWARE / EXPERIMENTS",
+    title: repo.name,
+    description: repo.description || "A public software project by CyanAutomation."
+  })));
 }
 
 function applyFilters(): void {
@@ -275,11 +272,13 @@ async function refresh(): Promise<void> {
   } finally {
     const select = $<HTMLSelectElement>("filter");
     const value = select.value;
-    select.innerHTML = "<option value=\"\">All categories</option>" +
-      [...new Set(allRepos.map((repo) => repo.category || "SOFTWARE / EXPERIMENTS"))]
-        .sort()
-        .map((category) => `<option value="${escapeHtml(category)}">${escapeHtml(category)}</option>`)
-        .join("");
+    const categories = [...new Set(allRepos.map((repo) => repo.category || "SOFTWARE / EXPERIMENTS"))].sort();
+    const options = ["", ...categories].map((category) => {
+      const option = createElement(document, "option", { text: category || "All categories" });
+      option.value = category;
+      return option;
+    });
+    select.replaceChildren(...options);
     select.value = value;
     applyFilters();
     refreshButton.disabled = false;

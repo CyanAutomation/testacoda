@@ -1,6 +1,6 @@
 # Project collection
 
-A Cloudflare Workers portfolio for CyanAutomation's public GitHub repositories. TypeScript source lives in `src/`; the Worker in `src/worker.ts` serves a shared KV snapshot at `/api/snapshot` and refreshes it daily at 00:00 UTC. The browser app is bundled from `src/app.ts` into `public/app.js`. The self-contained fallback in `portfolio-backup/index.html` is generated from `portfolio-backup/backup.ts`. Each refresh updates the repository list and scans one changed or oldest project. A complete metrics rotation therefore takes roughly one day per repository; for 18 repositories it takes about 18 days, and changed projects are prioritized. Failed refreshes preserve the last successful data. KV is eventually consistent.
+A Cloudflare Workers portfolio for CyanAutomation's public GitHub repositories. TypeScript source lives in `src/`; the Worker in `src/worker.ts` serves a shared KV snapshot at `/api/snapshot` and refreshes it hourly. The browser app is bundled from `src/app.ts` into `public/app.js`. The self-contained fallback in `portfolio-backup/index.html` is generated from `portfolio-backup/backup.ts`. Each refresh updates the repository list and scans one project. Missing scans come first, then older scans, with a one-hour priority advantage for changed projects. A full rotation takes roughly one hour per repository when scans succeed. Failed scans preserve the last successful data and retry with increasing delays up to 24 hours. KV is eventually consistent.
 
 ## Develop and test
 
@@ -17,3 +17,7 @@ The project card shows the latest published release tag and date when GitHub pro
 The optional demo link stays hidden when there is no valid homepage URL. If `/api/snapshot` has no data yet, the Worker responds with a JSON `503` and `Cache-Control: no-store`. A failed GitHub listing, including an unexpected empty list, leaves the previous non-empty snapshot intact.
 
 For automatic deployments, commit and push this repository to a Git provider, then connect it to Cloudflare Workers Builds. Configure the build root as `portfolio`, use Node.js 26, and set the deploy command to `npm run deploy`. The `portfolio/.nvmrc` pin documents the required build version; check the Workers Builds project settings for an explicit Node version override.
+
+## UI components
+
+The browser app uses the typed DOM primitives in `src/ui.ts` and the reusable project cards, metric tiles, and navigation in `src/components.ts`. Text is inserted through DOM text content. The metric grid retains an empty fourth cell for spacing. The generated `public/app.js` is rebuilt with `npm run build`.
