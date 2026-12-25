@@ -11,7 +11,7 @@ Testacoda is a Cloudflare Worker that evaluates the maturity of CyanAutomation's
 - Estimated test suite files and declared test cases.
 - An explainable 0–100 maturity checklist for a README, license, tests, CI workflow, and published release.
 
-These source counts are estimates. See docs/metrics.md for the scan limits and methodology.
+These source counts are estimates. See [docs/metrics.md](docs/metrics.md) for the scan limits and methodology.
 
 ## Run locally
 
