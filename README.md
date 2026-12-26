@@ -28,7 +28,7 @@ Set GITHUB_TOKEN as a Worker secret or in a local .dev.vars file to raise GitHub
 - GET /v1/repos
 - GET /v1/repos/CyanAutomation/testacoda
 
-See docs/api.md for response details.
+See [docs/api.md](docs/api.md) for response details.
 
 ## Portfolio backup
 
