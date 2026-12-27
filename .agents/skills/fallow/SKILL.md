@@ -3,7 +3,7 @@ name: fallow
 description: Codebase intelligence for TypeScript and JavaScript. Static analysis reports changed-code risk, cleanup opportunities, duplication, circular dependencies, complexity hotspots, architecture boundaries, design-system drift, feature flags, and opt-in security candidates. Opt-in mutation testing reports the code changes that no test detects. Optional local similar-code discovery finds functions that may implement the same intent despite different syntax. Runtime coverage can merge production execution data. Use when asked to audit PR risk, find unused code or dependencies, compare semantically similar functions, detect duplicates, inspect architecture boundaries, merge runtime coverage, improve or check the tests of a change, auto-fix supported issues, or run fallow.
 license: MIT
 ---
-<!-- fallow:agent-install v1 skill=stub version=3.47.0 -->
+<!-- fallow:agent-install v1 skill=stub version=4.0.1 -->
 
 # Fallow
 
@@ -13,6 +13,8 @@ This pointer skill was written by `fallow agent install`. The complete, version-
 - `node_modules/fallow/skills/fallow/references/` (CLI reference, MCP tools, patterns, gotchas)
 
 Read that `SKILL.md` before running fallow. Resolve current flags from `fallow --help` and `fallow <command> --help`, never from memory.
+
+This repository pins Fallow `4.0.1`. Use `./node_modules/.bin/fallow` or `npm run fallow:changed` so the lockfile-installed binary runs. For the staged audit, use `npm run fallow:changed -- --staged`. For a complete PR audit, fetch the actual target branch, resolve one full 40-character merge-base SHA with `bash scripts/resolve-fallow-merge-base.sh "$(git rev-parse FETCH_HEAD)"`, and use `npm run fallow:changed -- --base <full-merge-base-sha>`. The helper intentionally rejects multiple best merge bases. Read and validate the JSON verdict, checked-file count, attribution, and gate outcomes; a missing required section, zero checked files, or execution error is unverified.
 
 ## Fallow task map
 

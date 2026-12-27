@@ -10,14 +10,14 @@
     "test": "node --test test/*.test.ts scripts/collection-deploy.test.mjs scripts/verify-collection-live.test.mjs",
     "typecheck": "tsc --noEmit && wrangler types --check worker-configuration.d.ts",
     "check": "npm test && npm run typecheck && wrangler deploy --dry-run",
-    "fallow:changed": "fallow audit --gate new-only"
+    "fallow:changed": "fallow audit --gate new-only --format json --quiet"
   },
   "engines": {
     "node": ">=26.0.0"
   },
   "devDependencies": {
     "@types/node": "26.6.12",
-    "fallow": "3.59.1",
+    "fallow": "4.0.1",
     "typescript": "7.1.2",
     "wrangler": "4.176.0",
     "yaml": "2.9.1"
