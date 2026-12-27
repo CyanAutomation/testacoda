@@ -24,9 +24,9 @@ function hasExpectedSchema(report, version) {
   return false;
 }
 
-function hasRequiredSections(report, version) {
+function hasRequiredSections(report, version, stylingMode) {
   if (version === '3.59.1') return hasV3Sections(report);
-  if (version === '4.0.1') return hasV4Sections(report);
+  if (version === '4.0.1') return hasV4Sections(report, stylingMode);
   return false;
 }
 
@@ -36,22 +36,52 @@ function hasV3Sections(report) {
     && record(report.duplication) && Array.isArray(report.duplication.clone_groups);
 }
 
-function hasV4Sections(report) {
-  return record(report.dead_code) && Array.isArray(report.dead_code.findings)
-    && record(report.health) && Array.isArray(report.health.findings)
-    && Array.isArray(report.health.sections) && report.health.sections.includes('css')
-    && record(report.duplication) && Array.isArray(report.duplication.findings)
-    && record(report.architecture) && Array.isArray(report.architecture.findings)
-    && Array.isArray(report.workspace_diagnostics) && Number.isSafeInteger(report.exit_code);
+function hasV4Sections(report, stylingMode) {
+  return [
+    hasV4DeadCode(report), hasV4Health(report, stylingMode),
+    hasV4Duplication(report), hasV4Architecture(report), hasV4Execution(report),
+  ].every(Boolean);
 }
 
-function hasValidAuditEnvelope(report, base, head, expectedVersion) {
+function hasV4DeadCode(report) {
+  return record(report.dead_code) && Array.isArray(report.dead_code.findings);
+}
+
+function hasV4Health(report, stylingMode) {
+  const health = report.health;
+  return record(health) && Array.isArray(health.findings)
+    && hasCoreHealthSections(health.sections) && hasStylingSection(health.sections, stylingMode);
+}
+
+function hasV4Duplication(report) {
+  return record(report.duplication) && Array.isArray(report.duplication.findings);
+}
+
+function hasV4Architecture(report) {
+  return record(report.architecture) && Array.isArray(report.architecture.findings);
+}
+
+function hasV4Execution(report) {
+  return Array.isArray(report.workspace_diagnostics) && Number.isSafeInteger(report.exit_code);
+}
+
+function hasCoreHealthSections(sections) {
+  return Array.isArray(sections) && sections.includes('complexity') && sections.includes('vital-signs');
+}
+
+function hasStylingSection(sections, stylingMode) {
+  if (stylingMode === 'disabled') return true;
+  return stylingMode === 'enabled' && Array.isArray(sections) && sections.includes('css');
+}
+
+function hasValidAuditEnvelope(report, base, head, expectedVersion, stylingMode) {
   if (!record(report) || !supportedVersions.has(expectedVersion) || report.version !== expectedVersion) return false;
+  if (!['enabled', 'disabled'].includes(stylingMode)) return false;
   return [
     report.kind === 'audit',
     report.command === 'audit',
     hasExpectedSchema(report, expectedVersion),
-    hasRequiredSections(report, expectedVersion),
+    hasRequiredSections(report, expectedVersion, stylingMode),
     ['pass', 'warn', 'fail'].includes(report.verdict),
     Number.isSafeInteger(report.changed_files_count) && report.changed_files_count > 0,
     report.base_ref === base,
@@ -96,11 +126,11 @@ function diagnosticsState(diagnostics) {
   return 'valid';
 }
 
-export function classifyAudit(report, status, base, head, expectedVersion) {
+export function classifyAudit(report, status, base, head, expectedVersion, stylingMode = 'enabled') {
   const error = reason => ({ label: 'Audit execution error', reason, exit: 2 });
   if (status !== 0 && status !== 1) return error('Fallow exited with status ' + (Number.isSafeInteger(status) ? status : 'unknown') + '.');
   if (!sha.test(base) || !sha.test(head)) return error('Invalid comparison SHA.');
-  if (!hasValidAuditEnvelope(report, base, head, expectedVersion)) return error('Invalid or incomplete changed-code audit JSON or unexpected Fallow version.');
+  if (!hasValidAuditEnvelope(report, base, head, expectedVersion, stylingMode)) return error('Invalid or incomplete changed-code audit JSON or unexpected Fallow version.');
   if (!hasValidAttribution(report.attribution)) return error('Missing or invalid finding attribution.');
   const diagnostics = diagnosticsState(expectedVersion === '3.59.1'
     ? report.dead_code.workspace_diagnostics : report.workspace_diagnostics);
@@ -112,7 +142,7 @@ export function classifyAudit(report, status, base, head, expectedVersion) {
     reason: { pass: 'No counted findings in the audited scope.', warn: 'Advisory warnings require review.', fail: 'Introduced findings require review (advisory, not a merge gate).' }[report.verdict],
     exit: 0,
     rawReport: report,
-    report: normalizeAudit(report, expectedVersion),
+    report: normalizeAudit(report, expectedVersion, stylingMode),
   };
 }
 
@@ -278,7 +308,7 @@ function findingIdentities(report, version) {
   ];
 }
 
-function normalizeAudit(report, version) {
+function normalizeAudit(report, version, stylingMode) {
   const attribution = { ...report.attribution };
   if (version === '4.0.1') {
     const architecture = architectureCounts(report);
@@ -290,6 +320,7 @@ function normalizeAudit(report, version) {
     adapter: version === '3.59.1' ? 'fallow-3.59.1-schema-15' : 'fallow-4.0.1-protocol-1-schema-1',
     source_protocol_version: report.protocol_version ?? null,
     source_schema_version: report.schema_version,
+    styling_mode: version === '4.0.1' ? stylingMode : null,
     verdict: report.verdict,
     changed_files_count: report.changed_files_count,
     base_ref: report.base_ref,
@@ -324,6 +355,7 @@ export function artifactReport(result, base, head) {
     adapter: report.adapter,
     source_protocol_version: report.source_protocol_version,
     source_schema_version: report.source_schema_version,
+    styling_mode: report.styling_mode,
     fallow_version: report.version,
     verdict: report.verdict, base_ref: base, head_sha: head,
     changed_files_count: report.changed_files_count,
@@ -389,10 +421,10 @@ function logProtected(value) {
   }
 }
 
-function validatedResult(file, status, base, head, expectedVersion) {
+function validatedResult(file, status, base, head, expectedVersion, stylingMode) {
   let report;
   try { report = JSON.parse(readFileSync(file, 'utf8')); } catch { /* classify incomplete output */ }
-  const result = classifyAudit(report, /^\d+$/.test(status ?? '') ? Number(status) : 2, base, head, expectedVersion);
+  const result = classifyAudit(report, /^\d+$/.test(status ?? '') ? Number(status) : 2, base, head, expectedVersion, stylingMode);
   if (result.report && !hasUniqueHead(result.report.head_sha, head)) {
     return { label: 'Audit execution error', reason: 'Reported head SHA does not uniquely resolve to the expected commit.', exit: 2 };
   }
@@ -425,9 +457,9 @@ function logDiagnostics(file) {
 }
 
 function main() {
-  const [file, status, base, head, artifact, diagnostics, expectedVersion] = process.argv.slice(2);
+  const [file, status, base, head, artifact, diagnostics, expectedVersion, stylingMode = 'enabled'] = process.argv.slice(2);
   const result = logDiagnostics(diagnostics)
-    ? retainArtifact(validatedResult(file, status, base, head, expectedVersion), artifact, base, head)
+    ? retainArtifact(validatedResult(file, status, base, head, expectedVersion, stylingMode), artifact, base, head)
     : { label: 'Audit execution error', reason: 'Cannot read audit diagnostics.', exit: 2 };
   logSummary(summarize(result));
   if (result.rawReport) logProtected(JSON.stringify(result.rawReport, null, 2));

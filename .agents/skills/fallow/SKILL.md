@@ -14,7 +14,7 @@ This pointer skill was written by `fallow agent install`. The complete, version-
 
 Read that `SKILL.md` before running fallow. Resolve current flags from `fallow --help` and `fallow <command> --help`, never from memory.
 
-This repository pins Fallow `4.0.1`. Use `./node_modules/.bin/fallow` or `npm run fallow:changed` so the lockfile-installed binary runs. For the staged audit, use `npm run fallow:changed -- --staged`. For a complete PR audit, fetch the actual target branch, resolve one full 40-character merge-base SHA, and use `npm run fallow:changed -- --base <full-merge-base-sha>`. Read and validate the JSON verdict, checked-file count, attribution, and gate outcomes; a missing section, zero checked files, or execution error is unverified.
+This repository pins Fallow `4.0.1`. Use `./node_modules/.bin/fallow` or `npm run fallow:changed` so the lockfile-installed binary runs. For the staged audit, use `npm run fallow:changed -- --staged`. For a complete PR audit, fetch the actual target branch, resolve one full 40-character merge-base SHA with `bash scripts/resolve-fallow-merge-base.sh "$(git rev-parse FETCH_HEAD)"`, and use `npm run fallow:changed -- --base <full-merge-base-sha>`. The helper intentionally rejects multiple best merge bases. Read and validate the JSON verdict, checked-file count, attribution, and gate outcomes; a missing required section, zero checked files, or execution error is unverified.
 
 ## Fallow task map
 

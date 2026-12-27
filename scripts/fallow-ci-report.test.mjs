@@ -73,6 +73,21 @@ test('v4 schema requires its exact protocol, report version, findings sections a
   }
 });
 
+test('v4 CSS section follows the explicit styling profile while core health evidence remains required', () => {
+  const noCss = sampleV4('pass');
+  noCss.health.sections = ['complexity', 'vital-signs'];
+  const disabled = classifyAudit(noCss, 0, base, head, '4.0.1', 'disabled');
+  assert.equal(disabled.label, 'Clean');
+  assert.equal(disabled.report.styling_mode, 'disabled');
+  assert.equal(classifyAudit(noCss, 0, base, head, '4.0.1').exit, 2);
+
+  for (const sections of [['vital-signs'], ['complexity'], []]) {
+    const missingRequiredEvidence = sampleV4('pass');
+    missingRequiredEvidence.health.sections = sections;
+    assert.equal(classifyAudit(missingRequiredEvidence, 0, base, head, '4.0.1', 'disabled').exit, 2);
+  }
+});
+
 test('v4 findings normalize dead code, worsened health and duplication without retaining source fragments', () => {
   const report = sampleV4('fail');
   report.dead_code.findings = [{ rule: 'unused-file', location: { path: 'src/unused.js' }, details: { introduced: true } }];
@@ -264,7 +279,128 @@ test('structured artifact and examples are bounded, attributed, and command-safe
   assert.doesNotMatch(summary, /SECRET_FRAGMENT|::error::|src\/inherited/);
 });
 
-test('real locked Fallow audits verify clean, warnings, findings and execution errors in a disposable Git fixture', () => {
+function realAuditSources() {
+  return {
+    existing: [
+      'function choose(x) {',
+      ...Array.from({ length: 4 }, (_, i) => '  if (x === ' + i + ') return ' + i + ';'),
+      '  return -1;',
+      '}',
+      'console.log(choose(Number(process.argv[2])));',
+      '',
+    ].join('\n'),
+    duplicate: [
+      'export function duplicate(x) {',
+      ...Array.from({ length: 10 }, (_, i) => '  if (x === ' + i + ') return ' + i + ';'),
+      '  return -1;',
+      '}',
+      '',
+    ].join('\n'),
+  };
+}
+
+function realAuditContext(dir, fallow, script, expectedVersion) {
+  const git = (...args) => execFileSync('git', args, { cwd: dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  const file = name => join(dir, name);
+  const env = { ...process.env, GITHUB_STEP_SUMMARY: file('summary.md') };
+  const commit = (name, source) => {
+    writeFileSync(file('src/index.js'), source);
+    git('add', 'src');
+    git('commit', '-m', name);
+    return git('rev-parse', 'HEAD');
+  };
+  const audit = (ref, args = []) => spawnSync(process.execPath,
+    [fallow, 'audit', '--base', ref, '--gate', 'new-only', '--format', 'json', ...args], { cwd: dir, encoding: 'utf8', env });
+  const runReporter = (input, status, baseRef, headRef, artifact, stylingMode = 'enabled') =>
+    spawnSync(process.execPath, [script, input, String(status), baseRef, headRef, artifact, '', expectedVersion, stylingMode], { cwd: dir, encoding: 'utf8', env });
+  return { dir, git, file, commit, audit, runReporter };
+}
+
+function prepareRealAuditFixture(context, fallow, existing) {
+  const { git, file, commit } = context;
+  git('init', '-q');
+  git('config', 'user.email', 'test@example.test');
+  git('config', 'user.name', 'Fallow fixture');
+  mkdirSync(file('src'));
+  mkdirSync(file('node_modules'));
+  writeFileSync(file('package.json'), JSON.stringify({ name: 'audit-fixture', private: true, type: 'module', main: 'src/index.js' }));
+  writeFileSync(file('.fallowrc.json'), JSON.stringify({ entry: ['src/index.js'], health: { maxCognitive: 3, maxCyclomatic: 3 } }));
+  git('add', 'package.json', '.fallowrc.json');
+  commit('base', existing);
+  const migration = spawnSync(fallow, ['migrate', 'v4', '--preserve-v3-defaults', '--write'], { cwd: context.dir, encoding: 'utf8' });
+  assert.equal(migration.status, 0, migration.stderr + migration.stdout);
+  const config = JSON.parse(readFileSync(file('.fallowrc.json'), 'utf8'));
+  config.audit = { ...config.audit, gateTestFiles: true };
+  writeFileSync(file('.fallowrc.json'), JSON.stringify(config, null, 2) + '\n');
+  git('add', '.fallowrc.json');
+  git('commit', '-m', 'migrate Fallow config to v4 and keep test gates');
+  return git('rev-parse', 'HEAD');
+}
+
+function writeCaseFiles(context, fixture, duplicateSource) {
+  if (fixture.orphan) writeFileSync(context.file('src/unused.js'), 'export const unused = 1;\n');
+  if (fixture.testSource) writeFileSync(context.file('src/choose.test.js'), fixture.testSource);
+  if (!fixture.duplicate) return;
+  writeFileSync(context.file('src/duplicate.js'), duplicateSource);
+  writeFileSync(context.file('src/copy.test.js'), duplicateSource);
+}
+
+function assertCaseScope(report, fixture) {
+  if (fixture.label === 'clean') assert.ok(report.health.sections.includes('css'));
+  if (fixture.label === 'css-disabled') assert.deepEqual(report.health.sections, ['complexity', 'vital-signs']);
+  if (fixture.label === 'test-scope') {
+    assert.ok(report.health.findings.some(finding => finding.location?.path === 'src/choose.test.js' && finding.details?.gate_exemption === undefined));
+  }
+  if (fixture.label === 'duplication-test-scope') {
+    const groups = report.duplication.findings.filter(finding => finding.rule === 'code-duplication');
+    assert.ok(groups.length > 0);
+    assert.ok(groups.every(group => !group.details.instances.some(instance => instance.file === 'src/copy.test.js')));
+  }
+}
+
+function verifyRealAuditCase(context, baseRef, fixture, duplicateSource, expectedVersion) {
+  const { git, file, commit, audit, runReporter } = context;
+  git('checkout', '--force', '--detach', baseRef);
+  git('clean', '-fd');
+  mkdirSync(file('node_modules'));
+  writeCaseFiles(context, fixture, duplicateSource);
+  const headRef = commit(fixture.label, fixture.source);
+  const run = audit(baseRef, fixture.auditArgs);
+  assert.equal(run.status, fixture.status, run.stderr);
+  const report = JSON.parse(run.stdout);
+  assert.equal(report.verdict, fixture.expected);
+  assert.equal(report.version, expectedVersion);
+  assertCaseScope(report, fixture);
+  const input = file(fixture.label + '.json');
+  const output = file(fixture.label + '-artifact.json');
+  writeFileSync(input, run.stdout);
+  const stylingMode = fixture.stylingMode ?? 'enabled';
+  const classified = runReporter(input, run.status, baseRef, headRef, output, stylingMode);
+  assert.equal(classified.status, 0, fixture.label + ': ' + classified.stdout + classified.stderr);
+  const retained = JSON.parse(readFileSync(output, 'utf8'));
+  assert.equal(retained.verdict, fixture.expected);
+  assert.equal(retained.base_ref, baseRef);
+  assert.equal(retained.head_sha, headRef);
+  assert.equal(retained.styling_mode, stylingMode);
+  if (fixture.expected === 'warn') assert.ok(retained.findings.some(finding => finding.attribution === 'worsened' && finding.name === 'choose'));
+  if (fixture.orphan) assert.ok(retained.findings.some(finding => finding.kind === 'dead_code' && finding.path === 'src/unused.js'));
+  assert.equal(runReporter(input, run.status, baseRef, headRef, output, stylingMode).status, 2);
+}
+
+function verifyRealAuditErrors(context, baseRef) {
+  const { file, git, audit, runReporter } = context;
+  const invalid = audit('not-a-valid-ref');
+  assert.equal(invalid.status, 2);
+  const malformed = file('malformed.json');
+  const invalidArtifact = file('invalid-artifact.json');
+  writeFileSync(malformed, '{broken');
+  const headRef = git('rev-parse', 'HEAD');
+  assert.equal(runReporter(malformed, 0, baseRef, headRef, invalidArtifact).status, 2);
+  assert.equal(runReporter(malformed, invalid.status, baseRef, headRef, invalidArtifact).status, 2);
+  assert.equal(existsSync(invalidArtifact), false);
+}
+
+test('real locked Fallow audits verify clean, warnings, findings, styling profiles and execution errors in a disposable Git fixture', () => {
   const dir = mkdtempSync(join(tmpdir(), 'fallow-ci-real-'));
   const script = fileURLToPath(new URL('./fallow-ci-report.mjs', import.meta.url));
   const fallow = fileURLToPath(new URL('../node_modules/fallow/bin/fallow', import.meta.url));
@@ -273,104 +409,64 @@ test('real locked Fallow audits verify clean, warnings, findings and execution e
   const versionRun = spawnSync(fallow, ['--version'], { encoding: 'utf8' });
   assert.equal(versionRun.status, 0, versionRun.stderr);
   assert.match(versionRun.stdout, /^fallow 4\.0\.1$/m);
-  const git = (...args) => execFileSync('git', args, { cwd: dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
-  const path = name => join(dir, name);
-  const env = { ...process.env, GITHUB_STEP_SUMMARY: path('summary.md') };
-  const existing = [
-    'function choose(x) {',
-    ...Array.from({ length: 4 }, (_, i) => '  if (x === ' + i + ') return ' + i + ';'),
-    '  return -1;',
-    '}',
-    'console.log(choose(Number(process.argv[2])));',
-    '',
-  ].join('\n');
-  const duplicateBody = [
-    'export function duplicate(x) {',
-    ...Array.from({ length: 10 }, (_, i) => '  if (x === ' + i + ') return ' + i + ';'),
-    '  return -1;',
-    '}',
-    '',
-  ].join('\n');
-  const commit = (name, source) => {
-    writeFileSync(path('src/index.js'), source);
-    git('add', 'src');
-    git('commit', '-m', name);
-    return git('rev-parse', 'HEAD');
-  };
-  const audit = ref => spawnSync(process.execPath,
-    [fallow, 'audit', '--base', ref, '--gate', 'new-only', '--format', 'json'], { cwd: dir, encoding: 'utf8', env });
-  const runReporter = (input, status, baseRef, headRef, artifact) =>
-    spawnSync(process.execPath, [script, input, String(status), baseRef, headRef, artifact, '', expectedVersion], { cwd: dir, encoding: 'utf8', env });
+  const { existing, duplicate } = realAuditSources();
+  const context = realAuditContext(dir, fallow, script, expectedVersion);
   try {
-    git('init', '-q');
-    git('config', 'user.email', 'test@example.test');
-    git('config', 'user.name', 'Fallow fixture');
-    mkdirSync(path('src'));
-    mkdirSync(path('node_modules')); // no fixture dependencies
-    writeFileSync(path('package.json'), JSON.stringify({ name: 'audit-fixture', private: true, type: 'module', main: 'src/index.js' }));
-    writeFileSync(path('.fallowrc.json'), JSON.stringify({ entry: ['src/index.js'], health: { maxCognitive: 3, maxCyclomatic: 3 } }));
-    git('add', 'package.json', '.fallowrc.json');
-    commit('base', existing);
-    const migration = spawnSync(fallow, ['migrate', 'v4', '--preserve-v3-defaults', '--write'], { cwd: dir, encoding: 'utf8', env });
-    assert.equal(migration.status, 0, migration.stderr + migration.stdout);
-    const config = JSON.parse(readFileSync(path('.fallowrc.json'), 'utf8'));
-    config.audit = { ...config.audit, gateTestFiles: true };
-    writeFileSync(path('.fallowrc.json'), JSON.stringify(config, null, 2) + '\n');
-    git('add', '.fallowrc.json');
-    git('commit', '-m', 'migrate Fallow config to v4 and keep test gates');
-    const baseRef = git('rev-parse', 'HEAD');
-
+    const baseRef = prepareRealAuditFixture(context, fallow, existing);
     const cases = [
       { label: 'clean', expected: 'pass', status: 0, source: existing.replace('console.log', 'console.info') },
+      { label: 'css-disabled', expected: 'pass', status: 0, source: existing.replace('console.log', 'console.info'), auditArgs: ['--no-css'], stylingMode: 'disabled' },
       { label: 'warn', expected: 'warn', status: 0, source: existing.replace('  return -1;', '  if (x === 4) return 4;\n  return -1;') },
       { label: 'fail', expected: 'fail', status: 1, source: existing, orphan: true },
       { label: 'test-scope', expected: 'fail', status: 1, source: existing, testSource: existing },
-      { label: 'duplication-test-scope', expected: 'fail', status: 1, source: duplicateBody, duplicate: true },
+      { label: 'duplication-test-scope', expected: 'fail', status: 1, source: duplicate, duplicate: true },
     ];
-    for (const fixture of cases) {
-      git('checkout', '--detach', baseRef);
-      if (fixture.orphan) writeFileSync(path('src/unused.js'), 'export const unused = 1;\n');
-      if (fixture.testSource) writeFileSync(path('src/choose.test.js'), fixture.testSource);
-      if (fixture.duplicate) {
-        writeFileSync(path('src/duplicate.js'), duplicateBody);
-        writeFileSync(path('src/copy.test.js'), duplicateBody);
-      }
-      const headRef = commit(fixture.label, fixture.source);
-      const run = audit(baseRef);
-      assert.equal(run.status, fixture.status, run.stderr);
-      const report = JSON.parse(run.stdout);
-      assert.equal(report.verdict, fixture.expected);
-      assert.equal(report.version, expectedVersion);
-      if (fixture.label === 'test-scope') {
-        assert.ok(report.health.findings.some(finding => finding.location?.path === 'src/choose.test.js' && finding.details?.gate_exemption === undefined));
-      }
-      if (fixture.label === 'duplication-test-scope') {
-        const groups = report.duplication.findings.filter(finding => finding.rule === 'code-duplication');
-        assert.ok(groups.length > 0);
-        assert.ok(groups.every(group => !group.details.instances.some(instance => instance.file === 'src/copy.test.js')));
-      }
-      const input = path(fixture.label + '.json');
-      const output = path(fixture.label + '-artifact.json');
-      writeFileSync(input, run.stdout);
-      const classified = runReporter(input, run.status, baseRef, headRef, output);
-      assert.equal(classified.status, 0, classified.stderr);
-      const retained = JSON.parse(readFileSync(output, 'utf8'));
-      assert.equal(retained.verdict, fixture.expected);
-      assert.equal(retained.base_ref, baseRef);
-      assert.equal(retained.head_sha, headRef);
-      if (fixture.expected === 'warn') assert.ok(retained.findings.some(finding => finding.attribution === 'worsened' && finding.name === 'choose'));
-      if (fixture.orphan) assert.ok(retained.findings.some(finding => finding.kind === 'dead_code' && finding.path === 'src/unused.js'));
-      // Retention errors fail even when the underlying audit is valid.
-      assert.equal(runReporter(input, run.status, baseRef, headRef, output).status, 2);
-    }
-    const invalid = audit('not-a-valid-ref');
-    assert.equal(invalid.status, 2);
-    const malformed = path('malformed.json');
-    const invalidArtifact = path('invalid-artifact.json');
-    writeFileSync(malformed, '{broken');
-    assert.equal(runReporter(malformed, 0, baseRef, git('rev-parse', 'HEAD'), invalidArtifact).status, 2);
-    assert.equal(runReporter(malformed, invalid.status, baseRef, git('rev-parse', 'HEAD'), invalidArtifact).status, 2);
-    assert.equal(existsSync(invalidArtifact), false);
+    for (const fixture of cases) verifyRealAuditCase(context, baseRef, fixture, duplicate, expectedVersion);
+    verifyRealAuditErrors(context, baseRef);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('PR merge-base resolver rejects ambiguous criss-cross histories instead of choosing one', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'fallow-merge-base-'));
+  const resolver = fileURLToPath(new URL('./resolve-fallow-merge-base.sh', import.meta.url));
+  const git = (...args) => execFileSync('git', args, { cwd: dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  const commit = (file, value, message) => {
+    writeFileSync(join(dir, file), value);
+    git('add', file);
+    git('commit', '-m', message);
+    return git('rev-parse', 'HEAD');
+  };
+  try {
+    git('init', '-q');
+    git('config', 'user.email', 'test@example.test');
+    git('config', 'user.name', 'Fallow merge-base fixture');
+    const base = commit('base.txt', 'base\n', 'base');
+    git('checkout', '-b', 'left');
+    const left = commit('left.txt', 'left\n', 'left');
+    git('checkout', '-b', 'right', base);
+    const right = commit('right.txt', 'right\n', 'right');
+    git('checkout', 'left');
+    git('merge', '--no-ff', 'right', '-m', 'left merge');
+    const leftMerge = git('rev-parse', 'HEAD');
+    git('checkout', 'right');
+    git('merge', '--no-ff', left, '-m', 'right merge');
+    const rightMerge = git('rev-parse', 'HEAD');
+    git('checkout', '--detach', leftMerge);
+
+    const ambiguous = git('merge-base', '--all', 'HEAD', rightMerge).split('\n');
+    assert.equal(ambiguous.length, 2);
+    assert.ok(ambiguous.includes(left));
+    assert.ok(ambiguous.includes(right));
+    const run = spawnSync('bash', [resolver, rightMerge], { cwd: dir, encoding: 'utf8' });
+    assert.equal(run.status, 2, run.stderr);
+    assert.equal(run.stdout, '');
+    assert.match(run.stderr, /exactly one unique merge base; found 2 best merge bases/);
+
+    const unique = spawnSync('bash', [resolver, base], { cwd: dir, encoding: 'utf8' });
+    assert.equal(unique.status, 0, unique.stderr);
+    assert.equal(unique.stdout.trim(), base);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
