@@ -2,7 +2,7 @@
 
 ## Programmatic capability parity
 
-- For each meaningful user-visible data read or domain action, provide a documented, typed, tested programmatic equivalent where appropriate. Share domain logic, validation, and authorization across UI and programmatic callers; do not weaken authorization, expose privileged operations, or add endpoints for presentation-only behavior. Document local-only exceptions.
+- For each meaningful user-visible data read or domain action, provide a documented, typed, tested programmatic equivalent where appropriate. Share domain logic, validation, and authorization across callers. Do not weaken authorization, expose privileged operations outside existing authorization/trust boundaries, or add endpoints for presentation-only behavior. New features should demonstrate parity or document a concise rationale.
 - Testacoda is a read-only Worker API. Keep portfolio reads mapped to documented routes (`GET /v1/repos` and `GET /v1/repos/:owner/:repo`) and keep those routes covered by API tests.
 
 ## Changed-code audit
