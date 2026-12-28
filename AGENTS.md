@@ -1,5 +1,10 @@
 # Agent instructions
 
+## Programmatic capability parity
+
+- For each meaningful user-visible data read or domain action, provide a documented, typed, tested programmatic equivalent where appropriate. Share domain logic, validation, and authorization across UI and programmatic callers; do not weaken authorization, expose privileged operations, or add endpoints for presentation-only behavior. Document local-only exceptions.
+- Testacoda is a read-only Worker API. Keep portfolio reads mapped to documented routes (`GET /v1/repos` and `GET /v1/repos/:owner/:repo`) and keep those routes covered by API tests.
+
 ## Changed-code audit
 
 - Install locked development dependencies with `npm ci --ignore-scripts` and `npm --prefix portfolio ci --ignore-scripts` from the repository root. Use Node 26 or later. This covers the Workers, portfolio browser application, build scripts, and standalone portfolio backup.
