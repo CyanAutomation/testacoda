@@ -42,13 +42,13 @@ export interface PortfolioSnapshot {
   failures?: Record<string, { count: number; retryAfter: number }>;
 }
 
-export interface SnapshotLoad<T extends PortfolioRepository> {
+interface SnapshotLoad<T extends PortfolioRepository> {
   snapshot: PortfolioSnapshot | null;
   repos: T[];
   message: string;
 }
 
-export type Fetcher = (input: string, init?: RequestInit) => Promise<Response>;
+type Fetcher = (input: string, init?: RequestInit) => Promise<Response>;
 
 export const isSource = (path: string): boolean =>
   /\.(tsx?|jsx?|mjs|cjs|py|go|rs|java|c|cpp|h|cs|rb|php|sh|vue|svelte|css|scss|html|sql)$/i.test(path) &&

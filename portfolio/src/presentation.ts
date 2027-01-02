@@ -16,7 +16,7 @@ type DisplayMetrics = ProjectMetrics & { noRelease?: boolean; errors?: string[] 
 
 const languageColors = ["#ff6437", "#679ec7", "#bacb60", "#8a7aca", "#62bba6", "#dfa667"];
 
-export interface RepositoryPresentation {
+interface RepositoryPresentation {
   category: string;
   position: string;
   title: string;
@@ -28,13 +28,13 @@ export interface RepositoryPresentation {
   liveUrl?: string;
 }
 
-export interface LanguagePresentation {
+interface LanguagePresentation {
   bar: string;
   list: string;
   note: string;
 }
 
-export interface MetricsPresentation {
+interface MetricsPresentation {
   loc: string;
   locNote: string;
   tests: string;

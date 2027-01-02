@@ -40,7 +40,7 @@ export function createMetricTile(document: Document, label: string, value: strin
   };
 }
 
-export interface ProjectNavigationItem {
+interface ProjectNavigationItem {
   id: string;
   label: string;
 }
