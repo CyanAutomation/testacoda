@@ -12,7 +12,7 @@ export interface DisplayProject {
   updated: string;
 }
 
-export interface BackupPresentation {
+interface BackupPresentation {
   counter: string;
   name: string;
   description: string;
@@ -34,7 +34,7 @@ type DataRecord = Record<string, unknown>;
 
 const OWNER = "CyanAutomation";
 
-export type BackupFetcher = (input: string, init?: RequestInit) => Promise<Response>;
+type BackupFetcher = (input: string, init?: RequestInit) => Promise<Response>;
 
 function asRecord(value: unknown): DataRecord | undefined {
   return typeof value === "object" && value !== null ? value as DataRecord : undefined;

@@ -7,13 +7,13 @@ const SOURCE_EXTENSIONS = new Set([
   ".html", ".css", ".scss", ".json", ".yml", ".yaml"
 ]);
 
-export interface MaturityCheck {
+interface MaturityCheck {
   id: "documentation" | "license" | "tests" | "automation" | "release";
   label: string;
   passed: boolean;
 }
 
-export interface LatestRelease {
+interface LatestRelease {
   tag: string;
   name: string;
   url?: string;
@@ -54,7 +54,7 @@ export interface RepositoryScan {
   };
 }
 
-export interface ScanEnvironment extends GitHubEnvironment {
+interface ScanEnvironment extends GitHubEnvironment {
   MAX_SOURCE_FILES?: string;
   MAX_SOURCE_BYTES?: string;
 }
